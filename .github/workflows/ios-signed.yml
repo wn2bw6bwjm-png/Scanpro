@@ -1,0 +1,45 @@
+name: iOS signed
+on: {workflow_dispatch: {}}
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      CERT: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE: ${{ secrets.APPLE_BUNDLE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: bash tool/setup_platforms.sh
+      - run: flutter pub get && flutter analyze --no-fatal-infos && flutter test
+      - name: Signing
+        run: |
+          echo "$CERT" | base64 -d > cert.p12
+          echo "$PROFILE" | base64 -d > app.mobileprovision
+          security create-keychain -p ci ci.keychain
+          security set-keychain-settings -lut 21600 ci.keychain
+          security unlock-keychain -p ci ci.keychain
+          security import cert.p12 -k ci.keychain -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci ci.keychain
+          security list-keychains -d user -s ci.keychain login.keychain
+          security cms -D -i app.mobileprovision > profile.plist
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' profile.plist)
+          NAME=$(/usr/libexec/PlistBuddy -c 'Print Name' profile.plist)
+          DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$DIR" && cp app.mobileprovision "$DIR/$UUID.mobileprovision"
+          sed -i '' "s|PRODUCT_BUNDLE_IDENTIFIER = com.example.scanpro;|PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE; CODE_SIGN_STYLE = Manual; DEVELOPMENT_TEAM = $TEAM; PROVISIONING_PROFILE_SPECIFIER = \"$NAME\"; \"CODE_SIGN_IDENTITY[sdk=iphoneos*]\" = \"Apple Distribution\";|g" ios/Runner.xcodeproj/project.pbxproj
+          cat > ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>teamID</key><string>$TEAM</string>
+          <key>signingStyle</key><string>manual</string>
+          <key>provisioningProfiles</key><dict><key>$BUNDLE</key><string>$NAME</string></dict>
+          </dict></plist>
+          EOF
+      - run: flutter build ipa --release --export-options-plist=ExportOptions.plist
+      - uses: actions/upload-artifact@v4
+        with: {name: ios-signed, path: build/ios/ipa/*.ipa}

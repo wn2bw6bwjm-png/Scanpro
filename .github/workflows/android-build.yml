@@ -1,0 +1,39 @@
+name: Android
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - name: Keystore (optional)
+        env:
+          B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          P: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          A: ${{ secrets.ANDROID_KEY_ALIAS }}
+          K: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [ -n "$B64" ] || exit 0
+          echo "$B64" | base64 -d > "$RUNNER_TEMP/key.jks"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/key.jks"
+            echo "ANDROID_KEYSTORE_PASSWORD=$P"
+            echo "ANDROID_KEY_ALIAS=$A"
+            echo "ANDROID_KEY_PASSWORD=$K"
+          } >> "$GITHUB_ENV"
+      - run: bash tool/setup_platforms.sh
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter build apk --release
+      - run: flutter build appbundle --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/bundle/release/app-release.aab
