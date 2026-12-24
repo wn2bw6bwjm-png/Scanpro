@@ -7,6 +7,9 @@ import 'package:pdf/widgets.dart' as pw;
 Future<Uint8List> buildPdf(
   List<Uint8List> images, {
   PdfPageFormat format = PdfPageFormat.a4,
+  bool numbers = false,
+  String watermark = '',
+  pw.Font? font,
 }) {
   if (images.isEmpty) throw ArgumentError('No images');
   final doc = pw.Document();
@@ -16,7 +19,34 @@ Future<Uint8List> buildPdf(
       pw.Page(
         pageFormat: format,
         margin: pw.EdgeInsets.zero,
-        build: (_) => pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
+        build: (context) => pw.Stack(
+          fit: pw.StackFit.expand,
+          children: [
+            pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
+            if (watermark.isNotEmpty)
+              pw.Center(
+                child: pw.Transform.rotate(
+                  angle: 0.6,
+                  child: pw.Opacity(
+                    opacity: 0.25,
+                    child: pw.Text(
+                      watermark,
+                      style: pw.TextStyle(font: font, fontSize: 48),
+                    ),
+                  ),
+                ),
+              ),
+            if (numbers)
+              pw.Positioned(
+                bottom: 12,
+                right: 16,
+                child: pw.Text(
+                  '${context.pageNumber}',
+                  style: pw.TextStyle(font: font, fontSize: 12),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

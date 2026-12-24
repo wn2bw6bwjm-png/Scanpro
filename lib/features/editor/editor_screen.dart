@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdf/pdf.dart';
@@ -11,10 +13,11 @@ import '../../core/pdf_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../documents/providers.dart';
 import 'pages.dart';
+import 'page_edit_screen.dart';
 
 class PageItem {
   PageItem(this.bytes, [this.turns = 0]);
-  final Uint8List bytes;
+  Uint8List bytes;
   int turns;
   bool selected = false;
 }
@@ -32,6 +35,8 @@ class _State extends ConsumerState<EditorScreen> {
   bool loaded = false;
   bool landscape = false;
   bool split = false;
+  bool numbers = false;
+  String watermark = '';
   int quality = 1;
   int mode = 0;
   bool shadows = false;
@@ -85,6 +90,38 @@ class _State extends ConsumerState<EditorScreen> {
     ];
   }
 
+  Future<Uint8List> _build(List<Uint8List> images, PdfPageFormat size) async =>
+      buildPdf(
+        images,
+        format: size,
+        numbers: numbers,
+        watermark: watermark.trim(),
+        font: pw.Font.ttf(await rootBundle.load('assets/NotoSans-Regular.ttf')),
+      );
+
+  Future<void> _editPage(PageItem page) => run(() async {
+    // Apply the pending rotation first so drawing matches what is seen.
+    final upright = await compute(processPage, (
+      bytes: page.bytes,
+      turns: page.turns,
+      width: 2400,
+      quality: 95,
+      mode: 0,
+      shadows: false,
+      brightness: 1.0,
+      contrast: 1.0,
+    ));
+    if (!mounted) return;
+    final result = await Navigator.push<Uint8List>(
+      context,
+      MaterialPageRoute(builder: (_) => PageEditScreen(bytes: upright)),
+    );
+    if (result != null) {
+      page.bytes = result;
+      page.turns = 0;
+    }
+  });
+
   Future<void> save() => run(() async {
     final repo = ref.read(repoProvider);
     final images = await render();
@@ -95,14 +132,14 @@ class _State extends ConsumerState<EditorScreen> {
                 for (final i in images) [i],
               ]
             : [images]) {
-      await repo.save(await buildPdf(group, format: size));
+      await repo.save(await _build(group, size));
     }
     if (mounted) Navigator.pop(context);
   });
 
   Future<void> preview() => run(() async {
     final size = landscape ? format.landscape : format.portrait;
-    final pdf = await buildPdf(await render(), format: size);
+    final pdf = await _build(await render(), size);
     if (!mounted) return;
     await Navigator.push(
       context,
@@ -183,6 +220,19 @@ class _State extends ConsumerState<EditorScreen> {
         onChanged: (v) => setState(() => landscape = v),
       ),
       SwitchListTile(
+        title: Text(t.numbers),
+        value: numbers,
+        onChanged: (v) => setState(() => numbers = v),
+      ),
+      Padding(
+        padding: const EdgeInsets.all(12),
+        child: TextFormField(
+          initialValue: watermark,
+          decoration: InputDecoration(labelText: t.watermark),
+          onChanged: (v) => watermark = v,
+        ),
+      ),
+      SwitchListTile(
         title: Text(t.split),
         value: split,
         onChanged: (v) => setState(() => split = v),
@@ -194,11 +244,14 @@ class _State extends ConsumerState<EditorScreen> {
     final page = pages[i];
     return ListTile(
       key: ObjectKey(page),
-      leading: SizedBox.square(
-        dimension: 56,
-        child: RotatedBox(
-          quarterTurns: page.turns,
-          child: Image.memory(page.bytes, cacheWidth: 160),
+      leading: InkWell(
+        onTap: () => _editPage(page),
+        child: SizedBox.square(
+          dimension: 56,
+          child: RotatedBox(
+            quarterTurns: page.turns,
+            child: Image.memory(page.bytes, cacheWidth: 160),
+          ),
         ),
       ),
       title: Row(
@@ -299,6 +352,7 @@ class _State extends ConsumerState<EditorScreen> {
             label: Text(t.preview),
           ),
           Text(t.selectedOnly),
+          Text(t.tapPage),
           Expanded(
             child: AbsorbPointer(
               absorbing: busy,

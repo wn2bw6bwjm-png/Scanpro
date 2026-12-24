@@ -78,4 +78,14 @@ void main() {
     expect(words.single.text, 'A&B');
     expect(words.single.x1, 30);
   });
+  test('adds a Cyrillic watermark and page numbers', () async {
+    final data = File('assets/NotoSans-Regular.ttf').readAsBytesSync();
+    final pdf = await buildPdf(
+      [png],
+      watermark: 'Копия',
+      numbers: true,
+      font: pw.Font.ttf(data.buffer.asByteData()),
+    );
+    expect(ascii.decode(pdf.sublist(0, 5)), '%PDF-');
+  });
 }
